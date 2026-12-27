@@ -185,7 +185,7 @@ jobs:
         run: examples/reverse-proxy/test.sh
 
       - name: Install Playwright browsers
-        run: npm exec playwright install chromium --with-deps
+        run: npx playwright install chromium --with-deps
 
       - name: Run Playwright tests
         id: run-tests
@@ -219,7 +219,7 @@ jobs:
     needs: build-panel
     if: ${{ needs.build-panel.outputs.has-e2e == 'true' }}
     outputs:
-      matrix: ${{ steps.resolve-versions.outputs.matrix }}
+      matrix: ${{ steps.trim-versions.outputs.matrix }}
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
@@ -231,6 +231,22 @@ jobs:
         uses: grafana/plugin-actions/e2e-version@73cd57e848b81e75e3c17697e6701c9fa1404bcc # e2e-version/v2.0.0
         with:
           version-resolver-type: version-support-policy
+          # A nightly build can fail a PR for a reason unrelated to its change.
+          skip-grafana-nightly-image: true
+
+      # The resolver returns the newest minor of the previous Grafana major and
+      # every minor of the current one, so the list grows with each release.
+      # The e2e tests run only on the oldest and the newest of these.
+      - name: Trim Grafana E2E versions
+        id: trim-versions
+        env:
+          MATRIX: ${{ steps.resolve-versions.outputs.matrix }}
+        run: |
+          TRIMMED_MATRIX=$(jq -c '
+            sort_by(.version | split(".") | .[0:2] | map(tonumber))
+            | [first, last] | unique
+          ' <<< "$MATRIX")
+          echo "matrix=$TRIMMED_MATRIX" >> "$GITHUB_OUTPUT"
 
   playwright-tests:
     needs: [resolve-versions, build-panel, build-datasource]
@@ -295,7 +311,7 @@ jobs:
           done
 
       - name: Install Playwright Browsers
-        run: npm exec playwright install chromium --with-deps
+        run: npx playwright install chromium --with-deps
 
       - name: Run Playwright tests
         id: run-tests
